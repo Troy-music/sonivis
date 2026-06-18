@@ -1,0 +1,12 @@
+bin/
+obj/
+dist/
+release/
+.vs/
+*.user
+*.suo
+*.cache
+*.log
+*.tmp
+Thumbs.db
+Desktop.ini
