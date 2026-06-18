@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Sonivis
 
 Sonivis is a Windows audio-to-video tool. It scans for one audio file and an optional image, then uses `ffmpeg` to render an `.mp4`.
@@ -66,3 +67,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 - The installed app is a binary-only EXE that embeds the GUI workflow and optional FFmpeg.
 - Uninstall is available from the Start Menu shortcut and Add or Remove Programs.
 - If you rename files, update `Program.cs`, `Installer.cs`, and `build.ps1` so the build still finds the embedded payload.
+=======
+# sonivis
+a lightweight Windows application for converting audio files into video files while preserving the original audio quality
+>>>>>>> b20c887fbbd5a2edf65d42113c1862ad99f99791
