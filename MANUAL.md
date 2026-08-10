@@ -40,6 +40,11 @@ Set-ExecutionPolicy -Scope Process Bypass
 3. The portable build appears in `release\SonivisPortable\`.
 4. The installer appears in `release\Sonivis-Setup.exe`.
 
+## Setting Up VPS & Auto-Deploying Updates
+
+1. **VPS Server Setup**: Double-click `setup_vps.bat` on your PC to configure your Debian Apache VPS server automatically.
+2. **Publish Updates**: Double-click `deploy_update.bat` anytime to compile binaries, package releases, and upload updates to your VPS in 1 click!
+
 ## How To Put This On GitHub
 
 1. Create a GitHub account if you do not have one.

@@ -4,7 +4,11 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Windows.Forms;
 
 internal static class Program
@@ -35,44 +39,63 @@ internal sealed class MainForm : Form
     private readonly TextBox startTimeTextBox;
     private readonly TextBox endTimeTextBox;
     private readonly Button renderButton;
+    private readonly Label updateStatusLabel;
+    private readonly Button checkUpdatesButton;
 
     public MainForm()
     {
         Text = "Sonivis - Created by Troy Torres";
         StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(920, 720);
+        MinimumSize = new Size(920, 670);
         Font = new Font("Segoe UI", 9F, FontStyle.Regular, GraphicsUnit.Point);
         BackColor = Color.White;
+
+        MenuStrip menuStrip = new MenuStrip();
+        ToolStripMenuItem fileMenu = new ToolStripMenuItem("&File");
+        ToolStripMenuItem exitMenuItem = new ToolStripMenuItem("E&xit", null, (s, e) => Close());
+        fileMenu.DropDownItems.Add(exitMenuItem);
+
+        ToolStripMenuItem helpMenu = new ToolStripMenuItem("&Help");
+        ToolStripMenuItem checkUpdateMenuItem = new ToolStripMenuItem("&Check for Updates...", null, (s, e) => PerformUpdateCheck(false));
+        ToolStripMenuItem aboutMenuItem = new ToolStripMenuItem("&About Sonivis", null, (s, e) => ShowAboutDialog());
+        helpMenu.DropDownItems.Add(checkUpdateMenuItem);
+        helpMenu.DropDownItems.Add(new ToolStripSeparator());
+        helpMenu.DropDownItems.Add(aboutMenuItem);
+
+        menuStrip.Items.Add(fileMenu);
+        menuStrip.Items.Add(helpMenu);
+        MainMenuStrip = menuStrip;
+        Controls.Add(menuStrip);
 
         Label headerLabel = new Label();
         headerLabel.Text = "Sonivis Audio to Video Converter";
         headerLabel.Font = new Font(Font.FontFamily, 18F, FontStyle.Bold);
         headerLabel.AutoSize = true;
-        headerLabel.Location = new Point(18, 16);
+        headerLabel.Location = new Point(18, 36);
 
         Label subHeaderLabel = new Label();
         subHeaderLabel.Text = "Accessible Windows GUI for creating videos from audio, images, and captions.";
         subHeaderLabel.AutoSize = true;
-        subHeaderLabel.Location = new Point(20, 52);
+        subHeaderLabel.Location = new Point(20, 72);
 
         Label developerLabel = new Label();
         developerLabel.Text = "Developer: Troy Torres";
         developerLabel.AutoSize = true;
-        developerLabel.Location = new Point(20, 70);
+        developerLabel.Location = new Point(20, 90);
 
         Label websiteLabel = new Label();
         websiteLabel.Text = "Website: tune-talk.online";
         websiteLabel.AutoSize = true;
-        websiteLabel.Location = new Point(200, 70);
+        websiteLabel.Location = new Point(200, 90);
 
         Label emailLabel = new Label();
         emailLabel.Text = "Email: torrestroy8@gmail.com";
         emailLabel.AutoSize = true;
-        emailLabel.Location = new Point(420, 70);
+        emailLabel.Location = new Point(420, 90);
 
         GroupBox inputGroupBox = new GroupBox();
         inputGroupBox.Text = "Inputs";
-        inputGroupBox.Location = new Point(18, 86);
+        inputGroupBox.Location = new Point(18, 110);
         inputGroupBox.Size = new Size(860, 168);
 
         Label audioLabel = new Label();
@@ -126,7 +149,7 @@ internal sealed class MainForm : Form
 
         GroupBox modeGroupBox = new GroupBox();
         modeGroupBox.Text = "Video mode";
-        modeGroupBox.Location = new Point(18, 266);
+        modeGroupBox.Location = new Point(18, 290);
         modeGroupBox.Size = new Size(430, 128);
 
         imageOnlyRadioButton = new RadioButton();
@@ -154,7 +177,7 @@ internal sealed class MainForm : Form
 
         textGroupBox = new GroupBox();
         textGroupBox.Text = "Caption settings";
-        textGroupBox.Location = new Point(468, 266);
+        textGroupBox.Location = new Point(468, 290);
         textGroupBox.Size = new Size(410, 128);
 
         filenameRadioButton = new RadioButton();
@@ -186,7 +209,7 @@ internal sealed class MainForm : Form
 
         timingGroupBox = new GroupBox();
         timingGroupBox.Text = "Caption timing";
-        timingGroupBox.Location = new Point(18, 408);
+        timingGroupBox.Location = new Point(18, 432);
         timingGroupBox.Size = new Size(430, 104);
 
         Label startLabel = new Label();
@@ -216,7 +239,7 @@ internal sealed class MainForm : Form
 
         GroupBox actionsGroupBox = new GroupBox();
         actionsGroupBox.Text = "Actions";
-        actionsGroupBox.Location = new Point(468, 408);
+        actionsGroupBox.Location = new Point(468, 432);
         actionsGroupBox.Size = new Size(410, 104);
 
         Button autoFillButton = CreateButton("Auto-fill from folder", 16, 34, 160);
@@ -235,6 +258,23 @@ internal sealed class MainForm : Form
         actionsGroupBox.Controls.Add(renderButton);
         actionsGroupBox.Controls.Add(openOutputButton);
 
+        GroupBox updaterGroupBox = new GroupBox();
+        updaterGroupBox.Text = "Auto-Updater System";
+        updaterGroupBox.Location = new Point(18, 546);
+        updaterGroupBox.Size = new Size(860, 60);
+
+        string verStr = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
+        updateStatusLabel = new Label();
+        updateStatusLabel.Text = "Version " + verStr + " | Status: Ready";
+        updateStatusLabel.Location = new Point(16, 26);
+        updateStatusLabel.AutoSize = true;
+
+        checkUpdatesButton = CreateButton("Check for Updates", 700, 20, 140);
+        checkUpdatesButton.Click += (s, e) => PerformUpdateCheck(false);
+
+        updaterGroupBox.Controls.Add(updateStatusLabel);
+        updaterGroupBox.Controls.Add(checkUpdatesButton);
+
         Controls.Add(headerLabel);
         Controls.Add(subHeaderLabel);
         Controls.Add(developerLabel);
@@ -245,6 +285,7 @@ internal sealed class MainForm : Form
         Controls.Add(textGroupBox);
         Controls.Add(timingGroupBox);
         Controls.Add(actionsGroupBox);
+        Controls.Add(updaterGroupBox);
 
         AcceptButton = renderButton;
         Shown += MainForm_Shown;
@@ -272,6 +313,63 @@ internal sealed class MainForm : Form
     {
         string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         outputPathTextBox.Text = documents;
+        PerformUpdateCheck(true);
+    }
+
+    private void PerformUpdateCheck(bool silent)
+    {
+        string currentVer = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
+        string updateUrl = UpdateChecker.LoadUpdateUrl();
+        updateStatusLabel.Text = "Version " + currentVer + " | Checking for updates...";
+
+        UpdateChecker.CheckForUpdateAsync(updateUrl, (info, ex) =>
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+
+            Invoke(new Action(() =>
+            {
+                if (ex != null)
+                {
+                    updateStatusLabel.Text = "Version " + currentVer + " | Update status: Ready";
+                    if (!silent)
+                    {
+                        MessageBox.Show(this, "Could not connect to update server:\n" + ex.Message, "Update Check Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                    return;
+                }
+
+                if (info != null && UpdateChecker.IsNewerVersion(currentVer, info.Version))
+                {
+                    updateStatusLabel.Text = "Version " + currentVer + " | New update available: v" + info.Version;
+                    using (UpdateAvailableDialog dlg = new UpdateAvailableDialog(info, currentVer))
+                    {
+                        dlg.ShowDialog(this);
+                    }
+                }
+                else
+                {
+                    updateStatusLabel.Text = "Version " + currentVer + " | You are up to date";
+                    if (!silent)
+                    {
+                        MessageBox.Show(this, "Sonivis is up to date! (v" + currentVer + ")", "No Updates Available", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                }
+            }));
+        });
+    }
+
+
+
+    private void ShowAboutDialog()
+    {
+        string version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
+        MessageBox.Show(this,
+            "Sonivis Audio to Video Converter v" + version + "\n\n" +
+            "Developer: Troy Torres\n" +
+            "Website: tune-talk.online\n" +
+            "Email: torrestroy8@gmail.com\n\n" +
+            "Built-in Auto-Updater & VPS Deployment workflow enabled.",
+            "About Sonivis", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private void BrowseAudioButton_Click(object sender, EventArgs e)
@@ -958,3 +1056,335 @@ internal static class VideoRenderer
         return value.Replace("\\", "/").Replace(":", "\\:").Replace("'", "\\'");
     }
 }
+
+internal class UpdateInfo
+{
+    public string Version { get; set; }
+    public string ReleaseDate { get; set; }
+    public string Changelog { get; set; }
+    public string DownloadUrl { get; set; }
+    public string PortableUrl { get; set; }
+    public bool Mandatory { get; set; }
+}
+
+internal static class UpdateChecker
+{
+    public static string GetSettingsFilePath()
+    {
+        string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        string dir = Path.Combine(appData, "Sonivis");
+        if (!Directory.Exists(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+        return Path.Combine(dir, "settings.json");
+    }
+
+    public static string NormalizeUpdateUrl(string rawUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawUrl)) return "https://tune-talk.online/sonivis/update.json";
+        string url = rawUrl.Trim();
+        if (!url.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            url = url.TrimEnd('/') + "/update.json";
+        }
+        return url;
+    }
+
+    public static string LoadUpdateUrl()
+    {
+        try
+        {
+            string path = GetSettingsFilePath();
+            if (File.Exists(path))
+            {
+                string json = File.ReadAllText(path);
+                string url = ExtractJsonValue(json, "updateUrl");
+                if (!string.IsNullOrWhiteSpace(url))
+                {
+                    return NormalizeUpdateUrl(url);
+                }
+            }
+        }
+        catch { }
+
+        return "https://tune-talk.online/sonivis/update.json";
+    }
+
+    public static void SaveUpdateUrl(string url)
+    {
+        try
+        {
+            string normalized = NormalizeUpdateUrl(url);
+            string path = GetSettingsFilePath();
+            string json = "{\n  \"updateUrl\": \"" + normalized.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"\n}";
+            File.WriteAllText(path, json, Encoding.UTF8);
+        }
+        catch { }
+    }
+
+    public static void CheckForUpdateAsync(string manifestUrl, Action<UpdateInfo, Exception> callback)
+    {
+        ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                string targetUrl = NormalizeUpdateUrl(manifestUrl);
+                string cacheBustedUrl = targetUrl + (targetUrl.Contains("?") ? "&" : "?") + "t=" + DateTime.UtcNow.Ticks;
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls12;
+                HttpWebRequest request = (HttpWebRequest)WebRequest.Create(cacheBustedUrl);
+                request.CachePolicy = new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
+                request.Headers[HttpRequestHeader.CacheControl] = "no-cache";
+                request.Headers[HttpRequestHeader.Pragma] = "no-cache";
+                request.UserAgent = "Sonivis-App/1.3.0";
+                request.Timeout = 10000;
+                request.ReadWriteTimeout = 10000;
+
+                using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+                using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
+                {
+                    string json = reader.ReadToEnd();
+                    UpdateInfo info = ParseUpdateInfo(json);
+                    callback(info, null);
+                }
+            }
+            catch (Exception ex)
+            {
+                callback(null, ex);
+            }
+        });
+    }
+
+    public static UpdateInfo ParseUpdateInfo(string json)
+    {
+        UpdateInfo info = new UpdateInfo();
+        info.Version = ExtractJsonValue(json, "version");
+        info.ReleaseDate = ExtractJsonValue(json, "releaseDate");
+        info.Changelog = ExtractJsonValue(json, "changelog");
+        info.DownloadUrl = ExtractJsonValue(json, "downloadUrl");
+        info.PortableUrl = ExtractJsonValue(json, "portableUrl");
+        string mandatoryStr = ExtractJsonValue(json, "mandatory");
+        bool mandatory;
+        if (bool.TryParse(mandatoryStr, out mandatory))
+        {
+            info.Mandatory = mandatory;
+        }
+        return info;
+    }
+
+    public static Version ParseCanonicalVersion(string verStr)
+    {
+        if (string.IsNullOrWhiteSpace(verStr)) return new Version(0, 0, 0, 0);
+        verStr = verStr.Trim();
+        if (verStr.StartsWith("v", StringComparison.OrdinalIgnoreCase))
+        {
+            verStr = verStr.Substring(1).Trim();
+        }
+
+        string[] parts = verStr.Split('.');
+        int p0 = 0, p1 = 0, p2 = 0, p3 = 0;
+        if (parts.Length > 0) int.TryParse(parts[0], out p0);
+        if (parts.Length > 1) int.TryParse(parts[1], out p1);
+        if (parts.Length > 2) int.TryParse(parts[2], out p2);
+        if (parts.Length > 3) int.TryParse(parts[3], out p3);
+
+        return new Version(p0, p1, p2, p3);
+    }
+
+    public static bool IsNewerVersion(string currentVerStr, string serverVerStr)
+    {
+        try
+        {
+            Version currentVer = ParseCanonicalVersion(currentVerStr);
+            Version serverVer = ParseCanonicalVersion(serverVerStr);
+            return serverVer > currentVer;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string ExtractJsonValue(string json, string key)
+    {
+        string pattern = "\"" + key + "\"\\s*:\\s*\"?([^\",\\}\\]]+)\"?";
+        Match match = Regex.Match(json, pattern, RegexOptions.IgnoreCase);
+        if (match.Success)
+        {
+            return match.Groups[1].Value.Trim('"', ' ', '\r', '\n');
+        }
+        return string.Empty;
+    }
+}
+
+internal class UpdateAvailableDialog : Form
+{
+    public UpdateAvailableDialog(UpdateInfo info, string currentVersion)
+    {
+        Text = "Sonivis Update Available";
+        Size = new Size(520, 380);
+        StartPosition = FormStartPosition.CenterParent;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        BackColor = Color.White;
+
+        Label headerLabel = new Label();
+        headerLabel.Text = "A new version of Sonivis is available!";
+        headerLabel.Font = new Font(Font.FontFamily, 12F, FontStyle.Bold);
+        headerLabel.Location = new Point(20, 16);
+        headerLabel.AutoSize = true;
+
+        Label versionLabel = new Label();
+        versionLabel.Text = "Current version: v" + currentVersion + "  ->  New version: v" + info.Version;
+        versionLabel.Location = new Point(20, 48);
+        versionLabel.AutoSize = true;
+
+        Label changelogHeader = new Label();
+        changelogHeader.Text = "What's New in v" + info.Version + ":";
+        changelogHeader.Font = new Font(Font.FontFamily, 9F, FontStyle.Bold);
+        changelogHeader.Location = new Point(20, 78);
+        changelogHeader.AutoSize = true;
+
+        TextBox changelogTextBox = new TextBox();
+        changelogTextBox.Multiline = true;
+        changelogTextBox.ReadOnly = true;
+        changelogTextBox.ScrollBars = ScrollBars.Vertical;
+        changelogTextBox.Location = new Point(20, 100);
+        changelogTextBox.Size = new Size(464, 175);
+        changelogTextBox.Text = string.IsNullOrWhiteSpace(info.Changelog) ? "Bug fixes and performance improvements." : info.Changelog.Replace("\\n", "\r\n");
+        changelogTextBox.BackColor = Color.FromArgb(245, 245, 245);
+
+        Button updateNowButton = new Button();
+        updateNowButton.Text = "Update Now";
+        updateNowButton.Size = new Size(110, 30);
+        updateNowButton.Location = new Point(20, 292);
+        updateNowButton.BackColor = Color.FromArgb(14, 165, 233);
+        updateNowButton.ForeColor = Color.White;
+        updateNowButton.FlatStyle = FlatStyle.Flat;
+        updateNowButton.Click += (s, e) =>
+        {
+            Hide();
+            using (UpdateDownloadForm downloadForm = new UpdateDownloadForm(info.DownloadUrl))
+            {
+                downloadForm.ShowDialog(this);
+            }
+        };
+
+        Button downloadZipButton = new Button();
+        downloadZipButton.Text = "Download ZIP";
+        downloadZipButton.Size = new Size(110, 30);
+        downloadZipButton.Location = new Point(140, 292);
+        downloadZipButton.Click += (s, e) =>
+        {
+            if (!string.IsNullOrWhiteSpace(info.PortableUrl))
+            {
+                try { Process.Start(info.PortableUrl); } catch { }
+            }
+        };
+
+        Button remindLaterButton = new Button();
+        remindLaterButton.Text = info.Mandatory ? "Close" : "Remind Me Later";
+        remindLaterButton.Size = new Size(120, 30);
+        remindLaterButton.Location = new Point(364, 292);
+        remindLaterButton.Click += (s, e) => DialogResult = DialogResult.Cancel;
+
+        Controls.Add(headerLabel);
+        Controls.Add(versionLabel);
+        Controls.Add(changelogHeader);
+        Controls.Add(changelogTextBox);
+        Controls.Add(updateNowButton);
+        Controls.Add(downloadZipButton);
+        Controls.Add(remindLaterButton);
+    }
+}
+
+
+
+internal class UpdateDownloadForm : Form
+{
+    private readonly ProgressBar progressBar;
+    private readonly Label statusLabel;
+    private readonly WebClient webClient;
+    private readonly string tempFilePath;
+
+    public UpdateDownloadForm(string downloadUrl)
+    {
+        Text = "Downloading Sonivis Update...";
+        Size = new Size(480, 160);
+        StartPosition = FormStartPosition.CenterParent;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        BackColor = Color.White;
+
+        Label label = new Label();
+        label.Text = "Downloading update installer from VPS...";
+        label.Location = new Point(20, 20);
+        label.AutoSize = true;
+
+        progressBar = new ProgressBar();
+        progressBar.Location = new Point(20, 48);
+        progressBar.Size = new Size(424, 24);
+        progressBar.Style = ProgressBarStyle.Continuous;
+
+        statusLabel = new Label();
+        statusLabel.Text = "0%";
+        statusLabel.Location = new Point(20, 80);
+        statusLabel.AutoSize = true;
+
+        Controls.Add(label);
+        Controls.Add(progressBar);
+        Controls.Add(statusLabel);
+
+        tempFilePath = Path.Combine(Path.GetTempPath(), "Sonivis-Setup-Update.exe");
+
+        webClient = new WebClient();
+        webClient.DownloadProgressChanged += WebClient_DownloadProgressChanged;
+        webClient.DownloadFileCompleted += WebClient_DownloadFileCompleted;
+
+        Shown += (s, e) =>
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls12;
+                webClient.DownloadFileAsync(new Uri(downloadUrl), tempFilePath);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "Download error: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Close();
+            }
+        };
+    }
+
+    private void WebClient_DownloadProgressChanged(object sender, DownloadProgressChangedEventArgs e)
+    {
+        progressBar.Value = Math.Min(100, e.ProgressPercentage);
+        statusLabel.Text = e.ProgressPercentage + "% (" + (e.BytesReceived / 1024) + " KB / " + (e.TotalBytesToReceive / 1024) + " KB)";
+    }
+
+    private void WebClient_DownloadFileCompleted(object sender, AsyncCompletedEventArgs e)
+    {
+        if (e.Error != null)
+        {
+            MessageBox.Show(this, "Failed to download update: " + e.Error.Message, "Update Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            DialogResult = DialogResult.Cancel;
+            Close();
+            return;
+        }
+
+        try
+        {
+            Process.Start(tempFilePath);
+            Application.Exit();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "Failed to launch installer: " + ex.Message, "Update Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            DialogResult = DialogResult.Cancel;
+            Close();
+        }
+    }
+}
+

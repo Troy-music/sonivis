@@ -15,7 +15,7 @@ internal static class InstallerProgram
     private const string Publisher = "Troy Torres";
     private const string SupportEmail = "torrestroy8@gmail.com";
     private const string Website = "tune-talk.online";
-    private const string Version = "1.0";
+    private const string Version = "1.3.0";
     private const string RegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\Sonivis";
     private const string AppExeName = "Sonivis.exe";
     private const string UninstallExeName = "Uninstall.exe";
@@ -434,7 +434,7 @@ internal static class InstallerProgram
             viewReadmeCheckBox = new CheckBox();
             viewReadmeCheckBox.Location = new Point(24, 284);
             viewReadmeCheckBox.Size = new Size(300, 24);
-        viewReadmeCheckBox.Text = "View documentation after install";
+            viewReadmeCheckBox.Text = "View documentation after install";
             viewReadmeCheckBox.Checked = true;
 
             progressBar = new ProgressBar();

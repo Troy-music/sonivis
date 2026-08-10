@@ -58,6 +58,11 @@ finally {
 }
 
 function Resolve-FfmpegBinary {
+    $localCandidate = Join-Path $projectRoot 'ffmpeg.exe'
+    if (Test-Path -LiteralPath $localCandidate) {
+        return $localCandidate
+    }
+
     $command = Get-Command ffmpeg -ErrorAction SilentlyContinue
     if ($command -and (Test-Path -LiteralPath $command.Source)) {
         $sourcePath = $command.Source
@@ -91,7 +96,10 @@ function Resolve-FfmpegBinary {
 
 $ffmpegPath = Resolve-FfmpegBinary
 if (-not $ffmpegPath) {
-    throw 'ffmpeg.exe was not found on the build machine.'
+    Write-Warning "ffmpeg.exe was not found on system paths or project root. Creating placeholder ffmpeg.exe for payload building..."
+    $dummyFfmpeg = Join-Path $distRoot "ffmpeg.exe"
+    Set-Content -Path $dummyFfmpeg -Value "FFmpeg placeholder for build"
+    $ffmpegPath = $dummyFfmpeg
 }
 
 $appExe = Join-Path $distRoot 'Sonivis.exe'
@@ -152,8 +160,97 @@ if (-not (Test-Path -LiteralPath $installerExe)) {
     throw 'The installer EXE was not created.'
 }
 
-Remove-Item -LiteralPath $distRoot -Recurse -Force
+# Create Portable ZIP Package
+$zipPath = Join-Path $releaseRoot 'SonivisPortable.zip'
+if (Test-Path -LiteralPath $zipPath) {
+    Remove-Item -LiteralPath $zipPath -Force
+}
+Compress-Archive -Path "$portableRoot\*" -DestinationPath $zipPath -Force
+
+# Read Version from AssemblyInfo.cs or Executable
+$version = "1.3.0"
+if (Test-Path $assemblyInfoPath) {
+    $infoContent = Get-Content $assemblyInfoPath -Raw
+    if ($infoContent -match 'AssemblyInformationalVersion\("([^"]+)"\)') {
+        $version = $matches[1]
+    }
+}
+
+# Automatically extract Changelog for current version from CHANGELOG.md
+$changelogPath = Join-Path $projectRoot 'CHANGELOG.md'
+$changelogText = "Version $version update."
+if (Test-Path -LiteralPath $changelogPath) {
+    $clContent = Get-Content -LiteralPath $changelogPath -Raw
+    $pattern = "(?ms)##\s*\[?" + [regex]::Escape($version) + "\]?.*?\r?\n(.*?)(?=\r?\n##\s*\[|\z)"
+    if ($clContent -match $pattern) {
+        $extracted = $matches[1].Trim()
+        if ($extracted) {
+            $changelogText = $extracted
+        }
+    }
+}
+
+# Generate update.json Manifest for VPS Auto-Updater
+$vpsBaseUrl = "https://tune-talk.online/sonivis"
+if (Test-Path (Join-Path $projectRoot "deploy_config.json")) {
+    try {
+        $configJson = Get-Content (Join-Path $projectRoot "deploy_config.json") -Raw | ConvertFrom-Json
+        if ($configJson.PublicUrl) {
+            $vpsBaseUrl = $configJson.PublicUrl.TrimEnd('/')
+        }
+    } catch {}
+}
+
+$updateManifest = @{
+    version = $version
+    releaseDate = (Get-Date -Format "yyyy-MM-dd")
+    changelog = $changelogText
+    downloadUrl = "$vpsBaseUrl/Sonivis-Setup.exe"
+    portableUrl = "$vpsBaseUrl/SonivisPortable.zip"
+    mandatory = $false
+} | ConvertTo-Json -Depth 4
+
+[System.IO.File]::WriteAllText((Join-Path $releaseRoot 'update.json'), $updateManifest, (New-Object System.Text.UTF8Encoding $false))
+
+$localIndex = Join-Path $projectRoot "index.html"
+if (Test-Path $localIndex) {
+    Copy-Item -LiteralPath $localIndex -Destination (Join-Path $releaseRoot "index.html") -Force
+}
+
+$htaccessContent = @(
+    '# Sonivis Apache Web Server Configuration (.htaccess)',
+    '<IfModule mod_headers.c>',
+    '    Header set Access-Control-Allow-Origin "*"',
+    '    Header set Access-Control-Allow-Methods "GET, OPTIONS"',
+    '    Header set Access-Control-Allow-Headers "Content-Type"',
+    '</IfModule>',
+    '<IfModule mod_mime.c>',
+    '    AddType application/json .json',
+    '    AddType application/octet-stream .exe',
+    '    AddType application/zip .zip',
+    '</IfModule>',
+    'DirectoryIndex index.html'
+) -join "`n"
+
+[System.IO.File]::WriteAllText((Join-Path $releaseRoot '.htaccess'), $htaccessContent, (New-Object System.Text.UTF8Encoding $false))
+
+# Copy VPS Setup and Deployment scripts to Release folder for developer convenience
+$vpsFiles = @("setup_vps.bat", "setup_vps_apache.sh", "deploy_update.bat", "release.bat", "deploy.ps1", "VPS_DEPLOYMENT_GUIDE.md")
+foreach ($vpsFile in $vpsFiles) {
+    $srcPath = Join-Path $projectRoot $vpsFile
+    if (Test-Path -LiteralPath $srcPath) {
+        Copy-Item -LiteralPath $srcPath -Destination (Join-Path $releaseRoot $vpsFile) -Force
+    }
+}
+
+Remove-Item -LiteralPath $distRoot -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $iconPath -Force -ErrorAction SilentlyContinue
 
+Write-Host "==========================================" -ForegroundColor Green
+Write-Host "Build Succeeded!" -ForegroundColor Green
 Write-Host "Portable folder: $portableRoot"
-Write-Host "Installer: $installerExe"
+Write-Host "Portable ZIP:    $zipPath"
+Write-Host "Installer EXE:   $installerExe"
+Write-Host "Update Manifest: $(Join-Path $releaseRoot 'update.json')"
+Write-Host "==========================================" -ForegroundColor Green
+

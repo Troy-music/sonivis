@@ -10,3 +10,6 @@ release/
 *.tmp
 Thumbs.db
 Desktop.ini
+deploy_config.json
+ffmpeg.exe
+
