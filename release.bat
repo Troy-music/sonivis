@@ -7,13 +7,15 @@ echo ========================================================
 echo.
 echo  [1] Build Release Packages Locally (exe, zip, update.json)
 echo  [2] Publish Release Update to VPS Server (Deploy)
-echo  [3] Full 1-Click Release (Build ^& Deploy to VPS)
+echo  [3] Publish Release to GitHub (Push Tag ^& Open Release Page)
+echo  [4] Full 1-Click Master Release (Build, VPS Deploy ^& GitHub Release)
 echo.
-set /p choice="Select an option [1-3] (Default is 3): "
+set /p choice="Select an option [1-4] (Default is 4): "
 
 if "%choice%"=="1" goto BUILD_ONLY
 if "%choice%"=="2" goto DEPLOY_ONLY
-goto FULL_RELEASE
+if "%choice%"=="3" goto GITHUB_ONLY
+goto MASTER_RELEASE
 
 :BUILD_ONLY
 echo.
@@ -27,10 +29,17 @@ echo Uploading existing release binaries to VPS...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0deploy.ps1"
 goto END
 
-:FULL_RELEASE
+:GITHUB_ONLY
 echo.
-echo Executing full release workflow (Build + Deploy to VPS)...
+echo Publishing release to GitHub...
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0publish_github.ps1"
+goto END
+
+:MASTER_RELEASE
+echo.
+echo Executing Master Release workflow (Build + Deploy to VPS + GitHub Release)...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0deploy.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0publish_github.ps1"
 goto END
 
 :END
